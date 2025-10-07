@@ -1,0 +1,37 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: srv-captain--redis
+    ports:
+      - "6379:6379"
+    environment:
+      - REDIS_PASSWORD=BFDJHHJVHJVSDHJVHJVHJVHJV
+    command: ["redis-server", "--requirepass", "BFDJHHJVHJVSDHJVHJVHJVHJV"]
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:7
+    container_name: local-mongo
+    ports:
+      - "27018:27017"
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=admin
+      - MONGO_INITDB_ROOT_PASSWORD=secret123
+    restart: unless-stopped
+
+  mongo-express:
+    image: mongo-express:latest
+    container_name: mongo-express-ui
+    ports:
+      - "8095:8081"
+    environment:
+      - ME_CONFIG_MONGODB_ADMINUSERNAME=admin
+      - ME_CONFIG_MONGODB_ADMINPASSWORD=secret123
+      - ME_CONFIG_MONGODB_SERVER=local-mongo
+
+      # Web UI Authentication (These are the credentials you need!)
+      - ME_CONFIG_BASICAUTH_USERNAME=admin
+      - ME_CONFIG_BASICAUTH_PASSWORD=admin123
+    depends_on:
+      - mongo
+    restart: unless-stopped

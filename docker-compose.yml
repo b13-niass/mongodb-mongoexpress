@@ -1,0 +1,117 @@
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  mongo1-data:
+  mongo2-data:
+  mongo3-data:
+
+services:
+  # Redis Service
+  redis:
+    image: redis:7-alpine
+    container_name: srv-captain--redis
+    ports:
+      - "6379:6379"
+    environment:
+      - REDIS_PASSWORD=BFDJHHJVHJVSDHJVHJVHJVHJV
+    command: ["redis-server", "--requirepass", "BFDJHHJVHJVSDHJVHJVHJVHJV"]
+    networks:
+      - app-network
+    restart: unless-stopped
+
+  # MongoDB Replica Set - Node 1 (Primary)
+  mongo1:
+    container_name: mongo_rs0
+    image: mongo:7.0-jammy
+    hostname: mongo1
+    command: ["--replSet", "rs0", "--bind_ip", "0.0.0.0", "--port", "27017", "--keyFile", "/etc/mongodb/pki/keyfile"]
+    volumes:
+      - mongo1-data:/data/db
+      - ./scripts/mongo/rs_keyfile:/etc/mongodb/pki/keyfile
+      - ./scripts/mongo/init.js:/docker-entrypoint-initdb.d/init-mongo.js
+    ports:
+      - "27016:27017"
+    networks:
+      - app-network
+    healthcheck:
+      test: |
+        echo "try {rs.status()} catch(err) {rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo1:27017',priority:1},{_id:1,host:'mongo2:27017',priority:0.5},{_id:2,host:'mongo3:27017',priority:0.5}]})}" | mongosh --port 27017 -u $${MONGO_INITDB_ROOT_USERNAME} -p $${MONGO_INITDB_ROOT_PASSWORD} --authenticationDatabase admin --quiet
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ADMIN_USER:-admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ADMIN_PASSWD:-secret123}
+      MONGO_INITDB_DATABASE: ${DB_NAME:-test}
+      DB_USERNAME: ${DB_USERNAME:-myuser}
+      DB_PASSWORD: ${DB_PASSWORD:-mypassword}
+    restart: unless-stopped
+
+  # MongoDB Replica Set - Node 2
+  mongo2:
+    container_name: mongo_rs1
+    image: mongo:7.0-jammy
+    hostname: mongo2
+    command: ["--replSet", "rs0", "--bind_ip", "0.0.0.0", "--port", "27017", "--keyFile", "/etc/mongodb/pki/keyfile"]
+    volumes:
+      - mongo2-data:/data/db
+      - ./scripts/mongo/rs_keyfile:/etc/mongodb/pki/keyfile
+    ports:
+      - "27018:27017"
+    networks:
+      - app-network
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ADMIN_USER:-admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ADMIN_PASSWD:-secret123}
+    depends_on:
+      - mongo1
+    restart: unless-stopped
+
+  # MongoDB Replica Set - Node 3
+  mongo3:
+    container_name: mongo_rs2
+    image: mongo:7.0-jammy
+    hostname: mongo3
+    command: ["--replSet", "rs0", "--bind_ip", "0.0.0.0", "--port", "27017", "--keyFile", "/etc/mongodb/pki/keyfile"]
+    volumes:
+      - mongo3-data:/data/db
+      - ./scripts/mongo/rs_keyfile:/etc/mongodb/pki/keyfile
+    ports:
+      - "27019:27017"
+    networks:
+      - app-network
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ADMIN_USER:-admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ADMIN_PASSWD:-secret123}
+    depends_on:
+      - mongo1
+    restart: unless-stopped
+
+  # Mongo Express UI
+  mongo-express:
+    image: mongo-express:latest
+    container_name: mongo-express-ui
+    ports:
+      - "8095:8081"
+    networks:
+      - app-network
+    environment:
+      - ME_CONFIG_MONGODB_ADMINUSERNAME=${MONGO_ADMIN_USER:-admin}
+      - ME_CONFIG_MONGODB_ADMINPASSWORD=${MONGO_ADMIN_PASSWD:-secret123}
+      - ME_CONFIG_MONGODB_SERVER=mongo1
+      - ME_CONFIG_MONGODB_PORT=27017
+      - ME_CONFIG_MONGODB_URL=mongodb://${MONGO_ADMIN_USER:-admin}:${MONGO_ADMIN_PASSWD:-secret123}@mongo1:27017,mongo2:27017,mongo3:27017/?replicaSet=rs0&authSource=admin
+      # Web UI Authentication
+      - ME_CONFIG_BASICAUTH_USERNAME=admin
+      - ME_CONFIG_BASICAUTH_PASSWORD=admin123
+    depends_on:
+      mongo1:
+        condition: service_healthy
+      mongo2:
+        condition: service_started
+      mongo3:
+        condition: service_started
+    restart: unless-stopped
